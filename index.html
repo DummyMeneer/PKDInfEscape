@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hack de Server – Escape Room Informatica</title>
+<style>
+:root{--ink:#1b2340;--bg:#e9eef7;--card:#fff;--acc:#5b3df5;--yel:#ffd23f;--ok:#12a150;--bad:#d8284f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px;background:var(--ink);color:#fff}
+h1{margin:0;font:700 20px "Trebuchet MS",sans-serif}
+h2{margin:.2em 0 .5em;font:700 24px "Trebuchet MS",sans-serif}
+#timer{font:700 20px ui-monospace,monospace}
+#timer.low{color:#ff8da6}
+#lt{display:flex;gap:4px}
+#lt span{width:28px;height:32px;display:grid;place-items:center;background:#33406b;border-radius:4px;font:700 18px ui-monospace,monospace;color:#33406b}
+#lt span.on{background:var(--yel);color:var(--ink)}
+main{max-width:720px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:3px solid var(--ink);border-radius:12px;box-shadow:6px 6px 0 var(--ink);padding:18px}
+.step{font-weight:700;color:var(--acc)}
+button{font:inherit;font-weight:700;cursor:pointer;background:var(--acc);color:#fff;border:3px solid var(--ink);border-radius:8px;padding:10px 16px;box-shadow:3px 3px 0 var(--ink)}
+button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+input{font:inherit;padding:9px 12px;border:3px solid var(--ink);border-radius:8px;min-width:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.row input{flex:1}
+.msg{min-height:1.5em;color:var(--bad);font-weight:700}
+details{margin-top:8px}summary{cursor:pointer;font-weight:700}
+pre{background:var(--ink);color:#fff;padding:14px;border-radius:8px;font:16px/1.6 ui-monospace,monospace;overflow-x:auto}
+pre input{width:64px;background:#fff;color:var(--ink);padding:2px 6px}
+table{border-collapse:collapse;font:700 22px ui-monospace,monospace}
+td,th{border:3px solid var(--ink);padding:6px 14px;text-align:center}th{background:var(--yel)}
+.gate{margin:6px 0;padding:8px 12px;border:3px solid var(--ink);border-radius:8px;background:#ffe3ea}
+.gate.g1{background:#d6f5e3}
+.tg{background:#fff;color:var(--ink)}.tg.t1{background:var(--yel)}
+.door{font-size:56px;text-align:center;margin:0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:520px){.cols{grid-template-columns:1fr}}
+.blk{display:block;width:100%;margin:6px 0;text-align:left;background:#fff;color:var(--ink)}
+.prog{min-height:60px;margin:6px 0;padding:6px 6px 6px 30px;border:3px dashed var(--ink);border-radius:8px}
+.grid{display:grid;grid-template-columns:repeat(3,72px);gap:8px;margin:10px 0}
+.cell{font-size:32px;padding:8px;background:#fff}.cell.sel{background:var(--yel)}
+.info{background:#eef0ff;border-left:6px solid var(--acc);padding:4px 14px;margin:14px 0}
+.big{font-size:20px}.big b{background:var(--yel);padding:0 10px;border:3px solid var(--ink);border-radius:6px}
+li{margin:4px 0}
+button:disabled{opacity:.5;cursor:not-allowed}
+code{background:#eef0ff;padding:0 4px;border-radius:4px}
+textarea{width:100%;min-height:150px;font:16px/1.5 ui-monospace,monospace;padding:10px;border:3px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);tab-size:4}
+summary{font-size:18px}
+details.info{padding:8px 14px}
+</style>
+</head>
+<body>
+<header><h1>🔐 Hack de Server</h1><div id="lt"></div><div id="timer">30:00</div></header>
+<main id="app"></main>
+<script>
+const $=(s)=>document.querySelector(s),app=$('#app');
+let cur=0,got=[],left=1800,tm=null,done=false;
+const msg=t=>{$('#m').textContent=t};
+function ask(box,ans,ok){
+  box.insertAdjacentHTML('beforeend','<div class="row"><input id="a" placeholder="Jouw antwoord" autocomplete="off"><button id="g">Check</button></div>');
+  const f=()=>{$('#a').value.toLowerCase().replace(/[^a-z0-9]/g,'')===ans?ok():msg('❌ Dat klopt nog niet. Probeer het nog eens!')};
+  $('#g').onclick=f;$('#a').onkeydown=e=>{if(e.key=='Enter')f()};
+}
+
+/* Mini-Python: vertaalt een deel van Python naar JavaScript (for, while, if/elif/else, print, variabelen) */
+const pyRun=src=>{
+ const sx=(s,f)=>s.split(/("[^"]*"|'[^']*')/).map((p,i)=>i%2?p:f(p)).join('');
+ const ex=s=>sx(s,p=>p.replace(/\band\b/g,'&&').replace(/\bor\b/g,'||').replace(/\bnot\b/g,'!').replace(/\bTrue\b/g,'true').replace(/\bFalse\b/g,'false').replace(/\bstr\(/g,'String(').replace(/\bint\(/g,'Math.trunc('));
+ const names=new Set(),o=[],st=[0];let open=false;
+ const bad=(n,t)=>{throw{line:n+1,text:t}};
+ src.replace(/\t/g,'    ').split('\n').forEach((raw,n)=>{
+  const t=raw.trim();if(!t||t[0]=='#')return;
+  if(t.split(/("[^"]*"|'[^']*')/).some((p,i)=>!(i%2)&&/&&|\|\||!(?!=)/.test(p)))throw{line:n+1,text:t,hint:'In Python schrijf je and, or en not in plaats van &&, || en !.'};
+  const ind=raw.match(/^ */)[0].length;
+  if(ind>st[st.length-1]){if(!open)bad(n,t);st.push(ind)}
+  else{if(open)bad(n,t);while(ind<st[st.length-1]){st.pop();o.push('}')}if(ind!=st[st.length-1])bad(n,t)}
+  open=false;let m;const blk=x=>{open=true;o.push(x)};
+  if(m=t.match(/^for (\w+) in range\((.*)\):$/)){const a=m[2].split(',').map(x=>ex(x.trim()));if(a.length>3||!a[0])bad(n,t);
+   const[b0,b1,b2]=a.length==1?['0',a[0],'1']:[a[0],a[1],a[2]||'1'],v=m[1];names.add(v);
+   blk(`for(${v}=${b0};(${b2})>0?${v}<${b1}:${v}>${b1};${v}+=${b2}){if(++S>5e4)throw'lus';`)}
+  else if(m=t.match(/^while (.*):$/))blk(`while(${ex(m[1])}){if(++S>5e4)throw'lus';`);
+  else if(m=t.match(/^if (.*):$/))blk(`if(${ex(m[1])}){`);
+  else if(m=t.match(/^elif (.*):$/))blk(`else if(${ex(m[1])}){`);
+  else if(t=='else:')blk('else{');
+  else if(m=t.match(/^print\((.*)\)$/))o.push(`out(${ex(m[1])});`);
+  else if(m=t.match(/^(\w+)\s*([+\-*\/%])?=(?!=)\s*(.+)$/)){names.add(m[1]);o.push(`${m[1]}${m[2]||''}=${ex(m[3])};`)}
+  else bad(n,t)});
+ if(open)throw{line:src.split('\n').length,text:'(ontbrekende inspringing)'};
+ while(st.length>1){st.pop();o.push('}')}
+ const V=Object.create(null),res=[];names.forEach(k=>V[k]=undefined);
+ new Function('V','out',`let S=0;with(V){${o.join('\n')}}`)(V,(...a)=>{if(res.length<300)res.push(a.join(' '))});
+ return res;
+};
+const P=[
+{n:'Binair',ico:'💾',t:'Het binaire slot',l:'H',
+ s:`<p>ROBBIE, de AI van de school, heeft zichzelf opgesloten in de server. Computers kennen maar twee tekens: <b>0 en 1</b>. Zet elk getal om naar een gewoon getal en typ de drie getallen achter elkaar.</p>
+ <table><tr>
+  <td>Waardes: </td><th>8</th><th>4</th><th>2</th><th>1</th></tr>
+  <tr><td>Cijfer 1: </td><td>0</td><td>1</td><td>0</td><td>1</td></tr>
+  <tr><td>Cijfer 2: </td><td>0</td><td>0</td><td>1</td><td>1</td></tr>
+  <tr><td>Cijfer 3: </td><td>1</td><td>0</td><td>0</td><td>1</td></tr>
+  </table>`,
+ h:'Tel de waarden bij elkaar op waar een 1 staat. Rij 1: 4 + 1 = 5.',
+ b:(box,ok)=>ask(box,'539',ok),
+ i:'Alles in een computer (tekst, foto’s, muziek) wordt opgeslagen als 0 en 1. Informatici bedenken hoe je al die informatie slim kunt opslaan en doorsturen.'},
+{n:'Beveiliging',ico:'🔤',t:'Het geheime bericht',l:'A',
+ s:`<p>ROBBIE stuurt een versleuteld bericht. Het is gemaakt met een <b>Caesar-cijfer</b>: elke letter is <b>3 plaatsen</b> opgeschoven in het alfabet (A wordt D). Gebruik jullie papieren schijf om het te ontsleutelen.</p><p class="big"><b>URERW</b></p>`,
+ h:'Je moet terug: zoek de U op de buitenste ring en draai 3 letters terug.',
+ b:(box,ok)=>ask(box,'robot',ok),
+ i:'Versleutelen (cryptografie) beschermt je berichten, je bankzaken en je wachtwoorden. Een Caesar-cijfer is makkelijk te kraken; moderne versleuteling gebruikt slimme wiskunde.'},
+{n:'Logica',ico:'🚪',t:'De poorten',l:'C',
+ s:`<p>Voor de deur zitten <b>vijf poorten</b>. Ze moeten allemaal open (1) staan. Zet de ingangen <b>A tot en met E</b> op 0 of 1. Maar pas op: na elke foute poging blijft de deur 10 seconden op slot en je ziet niet welke poort fout is. Bedenk dus eerst, test dan.</p>
+ <p><b>EN</b>: beide kanten 1. <b>OF</b>: minstens één kant 1. <b>NIET</b>: draait om.</p>
+ <p class="gate">Poort 1: A EN (NIET B)</p><p class="gate">Poort 2: (B OF C) EN (NIET D)</p><p class="gate">Poort 3: (NIET C) OF E</p><p class="gate">Poort 4: E EN (NIET D)</p><p class="gate">Poort 5: (NIET A) OF (C EN E)</p>`,
+ h:'Begin bij een poort waar maar één mogelijkheid is, zoals poort 1 en poort 4. Werk daarna de andere poorten af.',
+ b:(box,ok)=>{let s=[0,0,0,0,0],lock=0,iv;const d=document.createElement('div');box.append(d);
+  const g=([A,B,C,D,E])=>[A&!B,(B|C)&!D,!C|E,E&!D,!A|(C&E)];
+  const r=()=>{d.innerHTML=`<div class="row">${'ABCDE'.split('').map((x,i)=>`<button class="tg t${s[i]}" data-i="${i}">${x} = ${s[i]}</button>`).join('')}</div><div class="row"><button id="ts" ${lock?'disabled':''}>${lock?'Wacht '+lock+' s':'🔓 Test de deur'}</button></div>`;
+   d.querySelectorAll('.tg').forEach(e=>e.onclick=()=>{s[e.dataset.i]^=1;r()});
+   $('#ts').onclick=()=>{if(g(s).every(x=>x)){clearInterval(iv);msg('');d.innerHTML='<p class="door">🔓</p>';setTimeout(ok,900)}
+    else{lock=10;msg('🔒 De deur blijft dicht. Wacht 10 seconden en denk goed na.');r();iv=setInterval(()=>{lock--;if(!$('#ts')||lock<=0)clearInterval(iv);if($('#ts'))r()},1000)}}};r()},
+ i:'Elke chip in een computer bestaat uit poortjes zoals NIET, EN en OF. Een processor heeft er miljarden. Ontwerpers van chips moeten zulke schakelingen eerst begrijpen en kunnen niet alle mogelijkheden uitproberen: bij 64 ingangen zijn dat er meer dan je ooit kunt testen.'},
+{n:'Algoritmes',ico:'🔑',t:'De sleutelmaker',l:'K',
+ s:`<p>De sleutelmachine kan maar twee dingen: <b>🟦 een tand vijlen</b> of <b>⬜ een plek overslaan</b>. Maak een programma dat dit patroon maakt:</p><p class="big" style="letter-spacing:2px">🟦🟦🟦⬜⬜🟦⬜🟦⬜🟦</p><p>Het geheugen van de machine is klein: je mag <b>maximaal 8 blokken</b> gebruiken. Gebruik dus herhalingen!</p>`,
+ h:'Zoek stukjes die zich herhalen. Een herhaling begint met een Herhaal-blok en sluit je af met Einde herhaling.',
+ b:(box,ok)=>{const B={V:'🟦 Vijl een tand',S:'⬜ Sla een plek over',R2:'Herhaal 2× ▾',R3:'Herhaal 3× ▾',E:'▴ Einde herhaling'},T='VVVSSVSVSV',prog=[];
+  const d=document.createElement('div');box.append(d);
+  const em=x=>[...x].map(c=>c=='V'?'🟦':'⬜').join('');
+  const run=p=>{let i=0;const f=()=>{let o='';while(i<p.length){const k=p[i++];if(k=='E')return o;if(k=='V'||k=='S')o+=k;else o+=f().repeat(+k[1])}return o};return f()};
+  const r=out=>{let dp=0;const li=prog.map(k=>{if(k=='E')dp=Math.max(0,dp-1);const h=`<li style="margin-left:${dp*18}px">${B[k]}</li>`;if(k[0]=='R')dp++;return h}).join('');
+   d.innerHTML=`<div class="cols"><div><b>Blokken</b>${Object.keys(B).map(k=>`<button class="blk" data-k="${k}">${B[k]}</button>`).join('')}</div><div><b>Jouw programma (${prog.length}/8)</b><ol class="prog">${li}</ol><div class="row"><button id="run">▶ Start</button><button id="un" style="background:#fff;color:#1b2340">↶ Terug</button></div>${out?`<p>Jouw sleutel:</p><p class="big">${out}</p>`:''}</div></div>`;
+   d.querySelectorAll('.blk').forEach(e=>e.onclick=()=>{if(prog.length>=8){msg('Het geheugen is vol: maximaal 8 blokken.');return}prog.push(e.dataset.k);msg('');r()});
+   $('#un').onclick=()=>{prog.pop();msg('');r()};
+   $('#run').onclick=()=>{const o=prog.filter(k=>k[0]=='R').length,c=prog.filter(k=>k=='E').length;
+    if(o!=c){msg('Elk Herhaal-blok heeft een Einde herhaling nodig.');return}
+    const x=run(prog);r(em(x));if(x==T){msg('');setTimeout(ok,1500)}else msg('Het patroon klopt nog niet. Vergelijk jouw sleutel met het voorbeeld.')}};r()},
+ i:'Een algoritme is een stappenplan. Met een herhaling (loop) heb je minder instructies nodig en maak je minder fouten. Programmeurs proberen met zo min mogelijk regels hetzelfde resultaat te bereiken.'},
+{n:'Netwerken en veiligheid',ico:'🛡️',t:'Wachtwoord en robotcheck',l:'E',
+ s:`<p>Maak een wachtwoord voor het systeem. Het moet aan alle eisen voldoen. Tip: een zin is makkelijk te onthouden en moeilijk te raden.</p>`,
+ h:'Bijvoorbeeld: Ik fiets elke dag 12 km! (zonder de punt aan het eind).',
+ b:(box,ok)=>{const rules=[['Minstens 10 tekens',v=>v.length>=10],['Een hoofdletter',v=>/[A-Z]/.test(v)],['Een cijfer',v=>/\d/.test(v)],['Een speciaal teken (! @ # $ % & * ?)',v=>/[!@#$%&*?]/.test(v)],['Niet “wachtwoord”, “welkom” of “123456”',v=>!/wachtwoord|welkom|123456|password/i.test(v)]];
+  box.insertAdjacentHTML('beforeend','<input id="pw" style="width:100%" placeholder="Verzin een wachtwoord" autocomplete="off"><div id="rl"></div><div id="cp"></div>');
+  let cap=false;const em=['🚗','🚲','🚌','🚲','🚲','🚗','🚌','🚗','🚲'];
+  const res=()=>rules.map(x=>x[1]($('#pw').value));
+  const chk=()=>{const r=res();$('#rl').innerHTML=rules.map((x,i)=>`<p class="gate g${+r[i]}">${r[i]?'✅':'⬜'} ${x[0]}</p>`).join('');if(r.every(x=>x)&&!cap){cap=true;captcha()}};
+  const captcha=()=>{$('#cp').innerHTML=`<p><b>Laatste stap:</b> bewijs dat je geen robot bent. Klik op alle 🚲.</p><div class="grid">${em.map((e,i)=>`<button class="cell">${e}</button>`).join('')}</div><button id="vf">Ik ben geen robot ✔</button>`;
+   const c=[...document.querySelectorAll('.cell')];c.forEach(b=>b.onclick=()=>b.classList.toggle('sel'));
+   $('#vf').onclick=()=>{if(c.every((b,i)=>b.classList.contains('sel')==(em[i]=='🚲'))&&res().every(x=>x))ok();else{msg('❌ Dat is niet goed. Kijk goed en probeer opnieuw.');c.forEach(b=>b.classList.remove('sel'))}}};
+  $('#pw').oninput=chk;chk()},
+ i:'Cybersecurity en netwerken zorgen dat gegevens veilig blijven. Een captcha is een taak die makkelijk is voor mensen en lastig voor computers. Maar AI wordt steeds beter in zulke taken, dus beveiligers moeten steeds nieuwe trucs bedenken.'},
+{n:'Programmeren',ico:'🐍',t:'De laatste regel code',l:'R',
+ s:`<p>Dit is <b>Python</b>, een echte programmeertaal. Hieronder staat een spiekbrief met alles wat je nodig hebt. Lees die eerst.</p>
+ <details open class="info"><summary>📘 Python-spiekbrief</summary>
+ <ul>
+ <li><code>totaal = 0</code> maakt een <b>variabele</b>: een naam met een waarde. <code>totaal = totaal + 5</code> telt er 5 bij op.</li>
+ <li><code>print(totaal)</code> laat iets zien. Tekst zet je tussen aanhalingstekens: <code>print("hallo")</code>.</li>
+ <li><code>for i in range(1, 4):</code> herhaalt de regels eronder voor i = 1, 2 en 3. Het laatste getal doet <b>niet</b> mee.</li>
+ <li><b>Dubbele punt en inspringen:</b> een regel die eindigt op <code>:</code> krijgt eronder regels die <b>4 spaties</b> inspringen (Tab-toets). Alleen die ingesprongen regels horen erbij.</li>
+ <li><b>Vergelijken:</b> <code>==</code> is gelijk aan, <code>!=</code> is <b>niet</b> gelijk aan, <code>&lt;</code> kleiner dan, <code>&gt;</code> groter dan, <code>&lt;=</code> en <code>&gt;=</code> kleiner/groter of gelijk. Let op: één <code>=</code> geeft een waarde, twee <code>==</code> vergelijken.</li>
+ <li><code>%</code> geeft de <b>rest</b> bij delen: <code>7 % 3</code> is 1 en <code>6 % 3</code> is 0. Rest 0 betekent dus: deelbaar.</li>
+ <li><b>Combineren:</b> <code>and</code> (allebei waar), <code>or</code> (minstens één waar) en <code>not</code> (draait om). Dus niet <code>&amp;&amp;</code>, zoals in sommige andere talen. Voorbeeld: <code>if i &gt; 2 and i &lt; 5:</code></li>
+ <li><b>Keuzes maken:</b> Python kijkt van boven naar beneden en kiest de <b>eerste</b> voorwaarde die waar is.</li>
+ </ul>
+ <pre>leeftijd = 14
+if leeftijd &gt;= 18:
+    print("volwassen")
+elif leeftijd &gt;= 12:
+    print("tiener")
+else:
+    print("kind")</pre></details>
+ <p>Hier is een voorbeeldprogramma. <code>i % 2 == 0</code> betekent: “i is even”.</p>
+ <pre>score = 0
+for i in range(1, 7):
+    if i % 2 == 0:
+        score = score + i
+print(score)</pre>
+ <p><b>Warming-up:</b> wat print dit programma? Bedenk het zelf, zonder te runnen.</p><div id="p1"></div><div id="p2"></div>`,
+ h:'Opdracht 1: range(1, 11) telt van 1 t/m 10. Tel i bij totaal op binnen de loop (ingesprongen) en print pas na de loop. Opdracht 2: gebruik if, elif en else, en test eerst of het getal deelbaar is door 15 (i % 15 == 0).',
+ b:(box,ok)=>{
+  const T=[
+   {d:'schrijf een programma dat met een <code>for</code>-loop alle getallen van 1 t/m 10 bij elkaar optelt en het totaal print.',st:'totaal = 0\n# jouw code hier\n',
+    exp:()=>['55'],need:[[/for\s+\w+\s+in\s+range/,'Gebruik een for-loop om de getallen langs te lopen.'],[/print\(/,'Print het totaal met print(...).']]},
+   {d:'het systeem controleert de code. Print voor de getallen 1 t/m 15, elk op een eigen regel: <b>BIT</b> als het getal deelbaar is door 3, <b>BYTE</b> als het deelbaar is door 5, <b>BITBYTE</b> als het door allebei deelbaar is, en anders het getal zelf. Tip: <code>i % 3 == 0</code> betekent “deelbaar door 3”.',st:'for i in range(1, 16):\n    # jouw code hier\n',
+    exp:()=>Array.from({length:15},(_,j)=>{const i=j+1;return i%15==0?'BITBYTE':i%3==0?'BIT':i%5==0?'BYTE':String(i)}),need:[[/\bif\b/,'Gebruik if om te kiezen wat er geprint wordt.'],[/%/,'Gebruik % om te testen of een getal deelbaar is.']]}
+  ];
+  const task=k=>{const t=T[k];
+   $('#p2').innerHTML=`<hr><p><b>Opdracht ${k+1} van ${T.length}:</b> ${t.d}</p><textarea id="ed" spellcheck="false">${t.st}</textarea><div class="row"><button id="run">▶ Start</button><span style="align-self:center">De Tab-toets springt 4 spaties in.</span></div><pre id="out">(nog geen uitvoer)</pre>`;
+   const ed=$('#ed');ed.onkeydown=e=>{if(e.key=='Tab'){e.preventDefault();ed.setRangeText('    ',ed.selectionStart,ed.selectionEnd,'end')}};
+   $('#run').onclick=()=>{let res;
+    try{res=pyRun(ed.value)}catch(e){$('#out').textContent='(fout)';
+     msg(e.line?`Fout in regel ${e.line}: “${e.text}”. Controleer de dubbele punt (:), het inspringen en de haakjes.${e.hint?' '+e.hint:''}`:e=='lus'?'Je programma stopt nooit. Controleer je loop.':'Er is iets mis in je code. Controleer je haakjes en de namen van je variabelen.');return}
+    $('#out').textContent=res.join('\n')||'(geen uitvoer)';
+    for(const[re,m] of t.need)if(!re.test(ed.value)){msg(m);return}
+    const want=t.exp(),i=want.findIndex((x,j)=>x!==res[j]);
+    if(i<0&&res.length==want.length){msg('');$('#run').disabled=true;setTimeout(()=>k+1<T.length?task(k+1):ok(),1500)}
+    else msg(i<0?`Je print te veel regels: verwacht ${want.length}, jij hebt er ${res.length}.`:`Nog niet goed. Regel ${i+1} moet “${want[i]}” zijn, maar jouw uitvoer is “${res[i]===undefined?'(niets)':res[i]}”.`)}};
+  ask($('#p1'),'12',()=>{msg('');$('#p1').innerHTML='<p>✅ Klopt! Nu ga je zelf programmeren.</p>';task(0)})},
+ i:'Jullie hebben zelf code geschreven: een loop, een variabele en keuzes met if. Dit is de kern van programmeren. In dit spel draait een vereenvoudigde versie van Python, maar wat jullie schreven werkt ook in echte Python.'}
+
+];
+function upd(){$('#lt').innerHTML=P.map((p,i)=>`<span class="${got[i]?'on':''}">${got[i]||'?'}</span>`).join('')}
+function tick(){left=Math.max(0,left-1);const t=$('#timer');t.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');t.classList.toggle('low',left<300)}
+function intro(){
+  app.innerHTML=`<div class="card"><h2>De school-AI is losgeslagen</h2><p>Het is 2030. ROBBIE, de AI van de school, heeft zichzelf opgesloten in de server en alle deuren dichtgedaan. Los samen <b>6 puzzels</b> op. Elke puzzel levert een letter op. Samen vormen die letters het wachtwoord waarmee ROBBIE weer open gaat.</p><p>Jullie hebben <b>30 minuten</b>. Werk in groepjes van 2 of 3.</p><button id="st">Start de missie</button></div>`;
+  $('#st').onclick=()=>{tm=setInterval(tick,1000);show()};
+}
+function show(){
+  const p=P[cur];done=false;
+  app.innerHTML=`<div class="card"><div class="step">Puzzel ${cur+1} van ${P.length}: ${p.n}</div><h2>${p.ico} ${p.t}</h2><div id="box">${p.s}</div><p id="m" class="msg"></p><details><summary>💡 Hint</summary><p>${p.h}</p></details></div>`;
+  p.b($('#box'),solved);
+}
+function solved(){
+  if(done)return;done=true;const p=P[cur];got[cur]=p.l;upd();
+  app.innerHTML=`<div class="card"><h2>✅ Opgelost!</h2><p class="big">Je krijgt de letter <b>${p.l}</b></p><div class="info"><p><b>Dit is informatica: ${p.n.toLowerCase()}</b></p><p>${p.i}</p></div><button id="nx">${cur<P.length-1?'Volgende puzzel':'Open de deur 🚪'}</button></div>`;
+  $('#nx').onclick=()=>{cur++;cur<P.length?show():end()};
+}
+function end(){
+  clearInterval(tm);const m=Math.floor(left/60);
+  app.innerHTML=`<div class="card"><h2>🎉 Jullie zijn ontsnapt!</h2><p>Het wachtwoord was <b class="big"><b>${got.join('')}</b></b>. ROBBIE is weer vrij. Jullie hadden nog ${m} minuten over.</p><div class="info"><p><b>Wat jullie allemaal hebben gedaan:</b></p><ul>${P.map(p=>`<li>${p.ico} ${p.t}: <b>${p.n}</b></li>`).join('')}</ul><p>Informatica is veel meer dan programmeren. Welk onderdeel vonden jullie het leukst?</p></div><button onclick="location.reload()">Opnieuw spelen</button></div>`;
+}
+upd();intro();
+</script>
+</body>
+</html>
